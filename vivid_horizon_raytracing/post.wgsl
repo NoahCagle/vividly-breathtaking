@@ -8,11 +8,18 @@ const SUN: f32 = 0.75;
 // Colour pop, after the references (PTGI by day, RTX underwater): 1 is neutral.
 // Style: 1.2 in Vibrant (the base keeps 1.15); real light doesn't saturate colours, this is a grade. 1.35 made
 // savanna grass yellow-olive against vanilla.
-const SATURATION: f32 = 1.2;
+override saturation: f32 = 1.2;
+override debug_view: u32 = 0u;
+override ambient_floor: f32 = 0.2;
 const SKY: f32 = 0.96;
 // How much of the sky's blue the ambient keeps; the rest is white, so sand stays sand.
 // Vibrant keeps more of the sky's blue in the shade (0.5, the base 0.3): closer to a real blue sky, not a departure.
-const SKY_TINT: f32 = 0.5;
+override sky_tint_share: f32 = 0.5;
+// Vividly Breathtaking: twice Vivid's sun and half its sky, a 0.2 ambient floor and no light through leaves,
+// so the sun drives the light and its coloured bounce, and shade is not sky-blue.
+override sun_scale: f32 = 2.0;
+override sky_scale: f32 = 0.5;
+override leaf_transmission: f32 = 0.0;
 // The moon: a fraction of the sun's, bluer.
 // Style (Vibrant): the moon twice the base pack's, so a moonlit night reads (a real full moon is about 1/400000 of
 // the sun, far darker than this); caves, which the moon doesn't reach, are unchanged.
@@ -51,7 +58,7 @@ const NIGHT_AMBIENT: vec3<f32> = vec3<f32>(0.01, 0.015, 0.03);
 fn sky_tint() -> vec3<f32> {
     let c = mix(frame.sky_color, frame.fog_color, 0.3);
     let grey = min(dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)) * 1.6, 1.2);
-    return mix(vec3<f32>(grey), c, SKY_TINT);
+    return mix(vec3<f32>(grey), c, sky_tint_share);
 }
 
 // The sun's colour through the air it crosses, after NVIDIA's rtx-remix-minecraft
@@ -328,7 +335,7 @@ fn underwater(colour: vec3<f32>, position: vec3<f32>, pixel: vec2<f32>) -> vec3<
             beam += lit * pow(ridge, 6.0) * exp(-sigma * (t + 4.0));
         }
         let phase = 0.3 + 0.7 * pow(clamp(dot(dir, l), 0.0, 1.0), 3.0);
-        let light_colour = sun_colour(frame.sun_direction.y) * SUN * weather_sun();
+        let light_colour = sun_colour(frame.sun_direction.y) * (SUN * sun_scale) * weather_sun();
         out += light_colour * scatter * beam * (reach / 8.0) * SEA_BEAM * phase * 8.0;
     }
     // Motes: specks of matter afloat near the eye, three layers out to 6 blocks, drifting slowly, lit by the water.
@@ -395,7 +402,7 @@ fn post(input: PostInput) -> vec4<f32> {
     let to_light = frame.light_direction;
     let sun_up = frame.sun_direction.y > 0.0;
     let height = select(0.0, frame.sun_direction.y, sun_up);
-    let light_colour = select(MOON * weather_moon(), sun_colour(height) * SUN * weather_sun(), sun_up);
+    let light_colour = select(MOON * weather_moon(), sun_colour(height) * (SUN * sun_scale) * weather_sun(), sun_up);
     let facing = max(dot(n, to_light), 0.0);
     let visible = textureLoad(vis_a, vec2<i32>(input.pixel), 0).r;
     // Sky light lets the sun in; a cave's sun is vanilla's own guess.
@@ -421,13 +428,13 @@ fn post(input: PostInput) -> vec4<f32> {
     }
     let direct = light_colour * glass * caustic * facing * visible * sun_sky * select(0.0, 1.0, frame.dimension == 0);
     let up = 0.8 + 0.2 * n.y;
-    let fallback = (sky_tint() * SKY * up + NIGHT_AMBIENT) * pow(sky, 1.5);
+    let fallback = (sky_tint() * (SKY * sky_scale) * up + NIGHT_AMBIENT) * pow(sky, 1.5);
     let packed_vis = textureLoad(vis_a, vec2<i32>(input.pixel), 0);
     let age = packed_vis.b - floor(packed_vis.b / 256.0) * 256.0;
     let g = input.color.rgb;
     let fade = select(0.0, 1.0 - smoothstep(0.75 * gi_range(), gi_range(), length(view_position(input.uv, input.depth))), gi_ok(packed_vis.g));
     // Occlusion may darken, but never below what leaves and shade vanilla would keep.
-    let ambient = mix(1.0, 1.25, frame.rain) * max(max(mix(fallback, g, fade), fallback * 0.55), select(CAVE_LIGHT, vec3<f32>(0.06, 0.026, 0.016), frame.dimension == -1) * select(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.3, height), frame.dimension == 0));
+    let ambient = mix(1.0, 1.25, frame.rain) * max(max(mix(fallback, g, fade), fallback * ambient_floor), select(CAVE_LIGHT, vec3<f32>(0.06, 0.026, 0.016), frame.dimension == -1) * select(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.3, height), frame.dimension == 0));
     let hp = u32(max(s.smoothness, 0.0));
     let kind = u32(max(-s.smoothness, 0.0) + 0.5) & 3u;
     let torch_colour = select(TORCH, vec3<f32>(f32((hp >> 10u) & 31u), f32((hp >> 5u) & 31u), f32(hp & 31u)) / 31.0, ((hp >> 15u) & 1u) == 1u);
@@ -439,7 +446,7 @@ fn post(input: PostInput) -> vec4<f32> {
         let view_dir = normalize(view_position(input.uv, input.depth));
         let back = max(-dot(n, to_light), 0.0);
         let forward = pow(clamp(dot(view_dir, to_light), 0.0, 1.0), 2.2);
-        through = light_colour * vec3<f32>(0.55, 0.95, 0.35) * (back * 0.65 + 0.55 * forward) * 0.8 * smoothstep(0.0, 0.5, sky);
+        through = light_colour * vec3<f32>(0.55, 0.95, 0.35) * (back * 0.65 + 0.55 * forward) * 0.8 * leaf_transmission * smoothstep(0.0, 0.5, sky);
     }
     let rays = select(vec3<f32>(0.0), light_colour * select(vec3<f32>(shafts(input.uv, input.pixel) * SHAFT), shafts_map(view_position(input.uv, input.depth), input.pixel) * SHAFT_MAP, frame.has_shadow == 1u) * (1.0 - frame.rain) * select(1.0, 0.0, frame.eye_in == 1u), sun_up);
     // Wet surfaces: darker where the sky reaches, and puddles that mirror.
@@ -483,6 +490,9 @@ fn post(input: PostInput) -> vec4<f32> {
         let hue = up / max(max(up.r, max(up.g, up.b)), 0.001);
         shade_light = ambient * mix(vec3<f32>(1.0), hue, 0.7 * sky * select(0.0, 1.0, frame.dimension == 0));
     }
+    if debug_view == 1u { return vec4<f32>(g, input.color.a); }
+    if debug_view == 2u { return vec4<f32>(ambient, input.color.a); }
+    if debug_view == 3u { return vec4<f32>(colour, input.color.a); }
     var lit = colour * snow_albedo * wet_dark * (direct + shade_light + torch + through) * sea * exposure() + rays + lit_extra * exposure();
     // Packed and blue ice: a smooth face, Fresnel's mirror of the sky (no ray) and the sun's highlight.
     if kind == 2u {
@@ -527,6 +537,6 @@ fn post(input: PostInput) -> vec4<f32> {
     // over 10 blocks: 0.000401 and 0.003046 a block). Vanilla's own fog stays the engine's.
     let reach = length(view_position(input.uv, input.depth));
     let haze = exp(-reach * frame.rain * mix(0.000401, 0.003046, frame.thunder));
-    let pop = mix(vec3<f32>(lum(lit)), lit, SATURATION);
+    let pop = mix(vec3<f32>(lum(lit)), lit, saturation);
     return vec4<f32>(apply_fog(mix(frame.fog_color, pop, haze), view_position(input.uv, input.depth), input.pixel), input.color.a);
 }

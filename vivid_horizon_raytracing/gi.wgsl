@@ -18,7 +18,9 @@ fn gi_range() -> f32 { return select(GI_RANGE, 24.0, frame.eye_in == 1u && frame
 const EMISSION: f32 = 22.0;
 const SKY: f32 = 0.96;
 // Vibrant: as post.wgsl (0.5).
-const SKY_TINT: f32 = 0.5;
+override sky_tint_share: f32 = 0.5;
+override sun_scale: f32 = 2.0;
+override sky_scale: f32 = 0.5;
 const SUN: f32 = 0.55;
 // Style (Vibrant): the moon twice the base pack's, so a moonlit night reads (a real full moon is about 1/400000 of
 // the sun, far darker than this); caves, which the moon doesn't reach, are unchanged.
@@ -36,7 +38,7 @@ const SAMPLE_CAP: f32 = 12.0;
 fn sky_tint() -> vec3<f32> {
     let c = mix(frame.sky_color, frame.fog_color, 0.3);
     let grey = min(dot(c, vec3<f32>(0.2126, 0.7152, 0.0722)) * 1.6, 1.2);
-    return mix(vec3<f32>(grey), c, SKY_TINT);
+    return mix(vec3<f32>(grey), c, sky_tint_share);
 }
 
 // The sun's colour through the air it crosses, after NVIDIA's rtx-remix-minecraft
@@ -70,7 +72,7 @@ fn sky_light(d: vec3<f32>) -> vec3<f32> {
     if frame.dimension == -1 { return max(frame.fog_color, vec3<f32>(0.04, 0.012, 0.004)) * 1.4; }
     if frame.dimension == 1 { return vec3<f32>(0.17, 0.12, 0.24); }
     let sky = sky_tint();
-    return sky * SKY * (0.75 + 0.25 * d.y) + NIGHT_AMBIENT;
+    return sky * (SKY * sky_scale) * (0.75 + 0.25 * d.y) + NIGHT_AMBIENT;
 }
 
 // Rain and thunder dim the sun and moon, after NVIDIA's rtx-remix-minecraft (LightManager:
@@ -79,7 +81,7 @@ fn weather_sun() -> f32 { return mix(1.0, mix(0.075, 0.03, frame.thunder) / 30.0
 fn weather_moon() -> f32 { return mix(1.0, mix(0.0225, 0.0375, frame.thunder) / 0.06, frame.rain); }
 fn light_of_day() -> vec3<f32> {
     let up = frame.sun_direction.y > 0.0;
-    return select(MOON * weather_moon(), sun_colour(max(frame.sun_direction.y, 0.0)) * SUN * weather_sun(), up);
+    return select(MOON * weather_moon(), sun_colour(max(frame.sun_direction.y, 0.0)) * (SUN * sun_scale) * weather_sun(), up);
 }
 
 // A light path, as in PTGI's bounce loop: from the surface, a ray in a cosine-weighted direction;

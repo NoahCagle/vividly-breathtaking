@@ -7,7 +7,7 @@ const EDGE: f32 = 0.04;
 const BLEND: f32 = 0.4;
 // The share of the light the lens and eye scatter into the halo (a few percent), split evenly between the
 // two scales. Energy is kept: the picture loses what the halo gains.
-const GLARE: f32 = 0.06;
+override glare: f32 = 0.06;
 
 fn distance_at(uv: vec2<f32>) -> f32 {
     let d = depth_at(uv);
@@ -32,7 +32,7 @@ fn post(input: PostInput) -> vec4<f32> {
         }
     }
     let halo = 0.5 * bilinear(bloom_a, input.uv) + 0.5 * bilinear(bloom_b, input.uv);
-    var out = mix(sum.rgb / weight, halo, GLARE);
+    var out = mix(sum.rgb / weight, halo, glare);
     // Style: raindrops on the lens while the camera stands in the rain, more of them looking up. Each drop is a
     // small lens: it shows the picture around it upside down and blurred (the half-size glare picture), with a
     // darker rim and a glint, then dries over five seconds while it slides down a little.

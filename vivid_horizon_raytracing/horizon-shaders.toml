@@ -176,3 +176,101 @@ file = "tonemap.wgsl"
 [entity]
 file = "entity.wgsl"
 name = "Lit entities"
+
+[[options]]
+id = "debug_view"
+name = "Debug view"
+description = "Show one lighting term instead of the picture."
+type = "choice"
+values = ["off", "indirect", "ambient", "albedo"]
+default = "off"
+
+[[options]]
+id = "ambient_floor"
+name = "Ambient floor"
+description = "The least share of the open-sky ambient a traced surface keeps. Vivid 0.9.1 uses 0.55."
+type = "float"
+default = 0.2
+min = 0.0
+max = 1.0
+step = 0.05
+
+[[options]]
+id = "saturation"
+name = "Saturation"
+description = "Colour grade on lit surfaces; 1 is neutral. Vivid 0.9.1 uses 1.2."
+type = "float"
+default = 1.2
+min = 0.5
+max = 1.5
+step = 0.05
+
+[[options]]
+id = "sky_tint_share"
+name = "Sky tint in shade"
+description = "How much of the sky's blue the ambient keeps; the rest is grey. Vivid 0.9.1 uses 0.5."
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+step = 0.05
+
+[[options]]
+id = "vibrance"
+name = "Vibrance"
+description = "Extra saturation for dull colours in the tone curve. Vivid 0.9.1 uses 0.22."
+type = "float"
+default = 0.22
+min = 0.0
+max = 0.5
+step = 0.02
+
+[[options]]
+id = "vignette"
+name = "Vignette"
+description = "Darkening toward the corners. Vivid 0.9.1 uses 0.6."
+type = "float"
+default = 0.6
+min = 0.0
+max = 1.0
+step = 0.05
+
+[[options]]
+id = "glare"
+name = "Glare"
+description = "Share of the blurred halo mixed into the picture. Vivid 0.9.1 uses 0.06."
+type = "float"
+default = 0.06
+min = 0.0
+max = 0.2
+step = 0.01
+
+[[options]]
+id = "sun_scale"
+name = "Sun strength"
+description = "Multiplies the sun's light on surfaces and at bounce hits. 1 is Vivid 0.9.1."
+type = "float"
+default = 2.0
+min = 0.25
+max = 4.0
+step = 0.05
+
+[[options]]
+id = "sky_scale"
+name = "Sky strength"
+description = "Multiplies the sky's ambient light on surfaces and in traced rays. 1 is Vivid 0.9.1."
+type = "float"
+default = 0.5
+min = 0.1
+max = 2.0
+step = 0.05
+
+[[options]]
+id = "leaf_transmission"
+name = "Leaf transmission"
+description = "Sunlight through leaves on their shaded side. 1 is Vivid 0.9.1."
+type = "float"
+default = 0.0
+min = 0.0
+max = 2.0
+step = 0.05
