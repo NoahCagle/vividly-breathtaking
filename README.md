@@ -23,8 +23,20 @@ place of stock Vivid Horizon Raytracing.
 - **Entity shadows:** mobs, armour stands and the player cast soft shadows. Upstream's shadow rays saw only terrain.
 - **Steadier foliage:** grass, ferns and leaves no longer flicker while the player moves (see `PROBLEMS.md`).
 
-The changes replace constants with options and add no passes, so the frame cost should match upstream's. I have
-not measured it yet.
+Only the entity shadows cost frame time; the other changes replace constants with options and add no passes. The
+entity shadows trace only where the shadow map shows something toward the sun. The player's own shadow is read
+from the map only where the ray to the sun crosses the player. Time of the "Ray-traced light" pass, in ms (median
+of three 30 s windows, 1920×1080, RTX 4060 Laptop GPU):
+
+| Scene | Without entity shadows | With entity shadows |
+| --- | --- | --- |
+| Forest, noon | 1.06 | 1.37 |
+| Cave with a torch and a window | 1.19 | 1.53 |
+| Red wall beside a white wall | 1.03 | 1.43 |
+| Lake with a pillar | 0.65 | 0.78 |
+| First person, looking down at the player's own shadow on grass, low sun | 1.17 | 2.25 |
+
+The last scene is the worst case: its 95th-percentile frame time goes from 9.8 to 11.2 ms.
 
 ## Comparison
 

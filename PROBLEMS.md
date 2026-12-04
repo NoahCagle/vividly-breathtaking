@@ -21,8 +21,34 @@ pack lights from the shadow map instead, which has entities in it.
   around the camera. A sample whose terrain ray stops before that occluder is left out of the average: grass is
   in the map too, and counting blades as the body speckled grass near the player.
 
-**Left:** entity shadows don't fall on water, which the material stage draws. The cost of the extra rays and
-samples is not measured yet.
+**Cost:** measured on December 3 with `capture.py perf`, plus a scene of the player's own shadow on grass in low
+sun (`rtx-pack/tools/probes/self_shadow_perf.py` and `perf_short.py`). "Ray-traced light" pass, ms, median of
+three 30 s windows; runs `P1`, `P2`, `P3` in `rtx-runs/`:
+
+| Scene | `6c6c57f` (none) | `13c8d78` (first version) | Gated |
+| --- | --- | --- | --- |
+| forest-noon | 1.06 | 1.55 | 1.37 |
+| cave-open | 1.19 | 1.48 | 1.53 |
+| bounce-red | 1.03 | 2.21 | 1.43 |
+| lake | 0.65 | 0.90 | 0.78 |
+| own shadow on grass | 1.17 | 2.97 | 2.25 |
+
+The first version did all its work on every lit pixel. Taking parts out (runs `Q2`, `Q3`) showed the 17 map
+samples cost more than the four entity rays: 0.74 against 0.53 ms in bounce-red, 1.39 against 0.59 ms on grass. Two gates now skip that work:
+
+- `map_may_occlude`: one look at the 2×2 map texels under the point. Entities are in the map, so where it shows
+  nothing further toward the sun than the surface's own depth, the rays are skipped. A look at each ray's own
+  start point cost as much as the rays (`Q5`). Only the outer half of a soft edge can be lost; the armour stand
+  and third-person stills (`S1`, `S2`) show no difference.
+- `may_cross_body`: the map samples for the camera's body run only where the ray to the sun crosses the body's
+  column.
+
+Two entity rays instead of four saved less than the gates (`Q7`). The worst case left is the player's own shadow
+in view, where both gates pass: the 17 map samples, each with a terrain ray, still run there. Nine samples (the
+outer ring only) cut that scene from 2.38 to 1.95 ms (runs `T2` and `T4` against `T3`), but the shadow's edge shows small steps in
+a still. Not adopted; it needs a look in play.
+
+**Left:** entity shadows don't fall on water, which the material stage draws.
 
 ## 2. Foliage flickers while the player moves
 

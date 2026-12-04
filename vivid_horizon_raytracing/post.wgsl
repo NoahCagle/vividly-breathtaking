@@ -260,6 +260,54 @@ fn in_body(o: vec3<f32>) -> bool {
     return length(o.xz) < BODY_RADIUS && o.y > BODY_BOTTOM && o.y < BODY_TOP;
 }
 
+// Whether the ray from `o` toward the light passes through the body's column, widened by the soft edge: only
+// there can the shadow map's samples find the body. Most lit pixels fail this and skip those samples.
+fn may_cross_body(o: vec3<f32>, to_light: vec3<f32>) -> bool {
+    let bottom = BODY_BOTTOM - ENTITY_SOFT;
+    let top = BODY_TOP + ENTITY_SOFT;
+    // The stretch of the ray between the column's bottom and top heights.
+    var near = 0.0;
+    var far = ENTITY_REACH;
+    if abs(to_light.y) > 1e-4 {
+        let a = (bottom - o.y) / to_light.y;
+        let b = (top - o.y) / to_light.y;
+        near = max(near, min(a, b));
+        far = min(far, max(a, b));
+    } else if o.y <= bottom || o.y >= top {
+        return false;
+    }
+    if near > far { return false; }
+    // Along that stretch, the point nearest the column's axis.
+    let flat = dot(to_light.xz, to_light.xz);
+    var nearest = near;
+    if flat > 1e-6 {
+        nearest = clamp(-dot(o.xz, to_light.xz) / flat, near, far);
+    }
+    return length(o.xz + to_light.xz * nearest) < BODY_RADIUS + ENTITY_SOFT;
+}
+
+// Whether the shadow map holds anything toward the light from `o`: entities are drawn into the map, so where it
+// holds nothing an entity ray from `o` would miss too. The lit surface under `o` is in the map as well, and its
+// depth toward the light changes across the 2×2 texels read here by up to about a texel and a half times the
+// light's slant (`slant`, the tangent of its angle to the normal), so only what lies further than that counts.
+// `across` is a unit vector across the light. Without the map, or off it, the answer is yes and the ray decides.
+fn map_may_occlude(o: vec3<f32>, to_light: vec3<f32>, across: vec3<f32>, slant: f32) -> bool {
+    if frame.has_shadow == 0u { return true; }
+    let q = shadow_position(o);
+    if any(q.xy <= vec2<f32>(0.0)) || any(q.xy >= vec2<f32>(1.0)) || q.z <= 0.0 || q.z >= 1.0 { return true; }
+    let per_block = q.z - shadow_position(o + to_light).z;
+    if per_block <= 0.0 { return true; }
+    let size = vec2<f32>(textureDimensions(shadow_map));
+    let texels_per_block = length((shadow_position(o + across).xy - q.xy) * size);
+    let reach = 1.5 * slant / texels_per_block + 0.02;
+    let corner = vec2<i32>(floor(q.xy * size - 0.5));
+    for (var i = 0; i < 4; i++) {
+        let texel = clamp(corner + vec2<i32>(i % 2, i / 2), vec2<i32>(0), vec2<i32>(size) - vec2<i32>(1));
+        if (q.z - textureLoad(shadow_map, texel, 0)) / per_block > reach { return true; }
+    }
+    return false;
+}
+
 fn entity_light(p: vec3<f32>, n: vec3<f32>, to_light: vec3<f32>, foliage: bool) -> f32 {
     // Foliage steps toward the light too, as in the soft-shadow pass: grass's up normal lies along its blades.
     let origin = p + n * (0.01 + 0.002 * length(p)) + to_light * select(0.0, 0.03, foliage);
@@ -269,12 +317,17 @@ fn entity_light(p: vec3<f32>, n: vec3<f32>, to_light: vec3<f32>, foliage: bool) 
     let ts = t - n * dot(t, n);
     let bts = bt - n * dot(bt, n);
     var ring = RING;
+    let facing = max(dot(n, to_light), 0.2);
+    let slant = sqrt(1.0 - facing * facing) / facing;
+    // One look at the map, under the point itself, stands for all four rays: checking each ray's own start cost
+    // as much as tracing it. Only the outer half of the soft edge, past the map's texels, can be missed.
+    if !map_may_occlude(origin, to_light, t, slant) { return 1.0; }
     var lit = 0.0;
     for (var i = 0; i < 8; i += 2) {
         let side = (ts * ring[i].x + bts * ring[i].y) * ENTITY_SOFT;
         lit += select(0.25, 0.0, trace_any_layers(origin + side, to_light, ENTITY_REACH, RAY_ENTITY));
     }
-    if lit == 0.0 || frame.has_shadow == 0u { return lit; }
+    if lit == 0.0 || frame.has_shadow == 0u || !may_cross_body(origin, to_light) { return lit; }
     let sp = shadow_position(origin);
     if any(sp.xy <= vec2<f32>(0.0)) || any(sp.xy >= vec2<f32>(1.0)) || sp.z <= 0.0 || sp.z >= 1.0 { return lit; }
     let per_block = sp.z - shadow_position(origin + to_light).z;
