@@ -78,34 +78,82 @@ little while moving. Grass and bushes in the sun are brighter than before, as th
 
 ## 3. Bright orange pixels near lava while moving
 
-**State:** open.
+**State:** reduced, not gone. Needs a play-test.
 
 **Seen:** at night, next to a lava pool, random bright orange pixels on the nearby blocks while the player moves.
 They fade after about 2 seconds at rest.
 
-**Likely cause, not confirmed:** the indirect-light pass (`gi.wgsl`) finds lava only when one of a pixel's few
-random rays happens to hit it, so one frame's answer near lava is a few very bright pixels among dark ones. The
-pass holds a bright sample to a multiple of the pixel's history (`FIREFLY`), but only once the pixel's history is
-over 4 frames old. Moving resets that age, so a fresh pixel shows its raw sample until the history averages it
-out, about 2 seconds.
+**Reproduced:** `rtx-pack/tools/probes/lava.py RUN cave` puts a 2×2 lava pool in the cave's east room at midnight
+and looks at it from the west room through the opening, then takes stills at rest, one second into a turn and one
+second into a sideways walk (`screenshot` during `turn --over` or `move`). The dots show only in the motion stills,
+along the edge of the pillar beside the opening. A pool in the open (`lava.py RUN room`) shows none: there most
+rays near the pool find the lava, so no single sample stands out.
 
-**Next:** confirm with the indirect debug view at night by a lava pool. Then try: a cap that also holds young
-pixels, to their neighbours' light (the a-trous filter's neighbourhood); or sampling the lava as a light (the
+**Cause:** the indirect-light pass (`gi.wgsl`) finds lava only when one of a pixel's few random rays hits it, so
+one frame's answer there is a few very bright pixels. Two paths let such a frame through unchecked:
+
+- The pass looked for the pixel's history at one reprojected texel. At a face's edge that texel often fell on the
+  other face, the history was dropped and the raw sample shown. A debug pack that painted such pixels blue
+  (`rtx-runs/packs/D1-gi-reasons`, run `L4`) lit every edge in blue while the view moved. The a-trous filter
+  doesn't smooth across an edge, so the dots stayed.
+- The cap (`FIREFLY`) held a bright sample only in pixels with over 4 frames of history, and none in a pixel
+  without history. That first frame becomes the history the next frames average with, which is why a dot fades
+  slowly.
+
+**Fix:** the history search tries the reprojected texel's four neighbours too, as the shadow pass already does,
+and every pixel's sample is capped, a pixel without history as if it had gathered nothing (at `FIREFLY_FLOOR`).
+Orange outlier pixels (brighter than 1.4 times their 7×7 median, and orange), before (`L3`) and after (`L9`, `L10`):
+
+| Still | Before | After |
+| --- | --- | --- |
+| At rest | 24 | 24, 26 |
+| Turning | 37 | 5, 5 |
+| Walking sideways | 47 | 26, 23 |
+
+The nine standard stills at rest don't change (runs `V0`, `V1`).
+
+**Left:** walking sideways still leaves dots along the edge it uncovers, where every pixel is new each frame.
+Letting new pixels take their neighbours' light in the a-trous filter (`F6-atrous-young`, runs `L12`, `L13`) gave
+29 and 14: too scattered to tell. Next options: that, checked on more runs; or sampling the lava as a light (the
 manifest's `[[lights]]`) instead of finding it by chance.
 
 ## 4. The seabed is cut off within the render distance
 
-**State:** open.
+**State:** fixed. Needs a play-test.
 
 **Seen:** from high up, the seabed shows only inside a square around the player. Past its straight edges the water
 is opaque blue, though the terrain there is loaded and the land beyond still shows.
 
 ![Seabed cut off in a square around the player](screenshots/problems/water-cutoff.jpg)
 
-**Likely cause, not confirmed:** with ray tracing on, the water traces a ray to find the seabed
-(`material.wgsl`, `translucent`). The ray scene reaches only `frame.ray_distance` from the camera along x and z, a
-square, so past it the ray misses and the water draws opaque. The pack already has a fallback for a game without
-ray tracing, `water_no_rays`, which reads the floor from the world's picture behind the water.
+**Cause:** with ray tracing on, the water traces a ray to find the seabed (`material.wgsl`, `translucent`). The ray
+scene reaches only `frame.ray_distance` from the camera along x and z, a square, so past it the ray misses and the
+water draws opaque. Confirmed with a debug pack that paints water past `frame.ray_distance` magenta
+(`rtx-runs/packs/D3-ray-square`, run `W2`): the magenta matches the opaque water exactly.
 
-**Next:** confirm the square matches `frame.ray_distance`. Then use the fallback past the scene's reach, fading
-between the two near the edge so no line shows.
+**Fix:** past the square the water uses the pack's fallback for a game without ray tracing, `water_no_rays`, which
+reads the floor from the world's picture behind the water. Over the 14 blocks before the edge the two are mixed,
+so no line shows. Stills from 170 blocks over the fixture world's sea (`rtx-pack/tools/probes/water.py`), before
+(`W1`) and after (`W3`):
+
+![The seabed cut off, then continuing past the ray scene](screenshots/problems/water-cutoff-fixed.jpg)
+
+**Left:** past the square the water has no traced reflections of terrain (only the sky) and no caustics, as
+without ray tracing. Shallows there take the fallback's lighter colour.
+
+## 5. Freezes of about a second while moving, seen once
+
+**State:** seen once, cause unknown; not known to be the pack's.
+
+**Seen:** on December 4 with test pack 5 (the problem 3 fix), walking near lava with sound on: the game froze for
+about a second roughly every 2 seconds. Later, the same pack with sound on ran without freezes. Something else
+running on the computer at the time may have caused it.
+
+**Checked:** with test pack 5, the two perf flights and 10 s of walking (`rtx-pack/tools/probes/spikes.py`, runs
+`K1`, `K2` in `rtx-runs/`) have no frame over 21 ms, the same as test pack 4. Those runs have no sound
+(`HORIZON_NO_AUDIO=1`). The game's log for the session shows no GPU or pipeline warnings. It shows a sound
+decoder starting a stream about every 2 seconds while the player was at the lava, on the same rhythm as the
+freezes.
+
+**Next:** if it comes back, note what else was running, and try the same spot with the volume at 0 and with
+test pack 4 to tell the sound, the pack and the computer apart.

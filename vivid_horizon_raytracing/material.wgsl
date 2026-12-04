@@ -188,6 +188,12 @@ fn translucent(input: MaterialInput) -> Surface {
         let fres = 0.02 + 0.98 * pow(1.0 - c, 5.0);
         return Surface(vec4<f32>(mix(above, murk, fres), 1.0));
     }
+    // The ray scene reaches only `frame.ray_distance` from the camera along x and z, a square: past it the bent ray
+    // finds no floor and the water drew opaque. There the floor comes from the world's picture, as without rays,
+    // faded in over the 14 blocks before the edge so no line shows.
+    let to_edge = frame.ray_distance - max(abs(input.position.x), abs(input.position.z));
+    let traced_share = select(1.0, smoothstep(2.0, 16.0, to_edge), frame.eye_in == 0u);
+    if traced_share <= 0.0 { return water_no_rays(input, lit); }
     var normal = input.normal;
     if normal.y > 0.9 {
         let at = frame.camera_position.xz + input.position.xz;
@@ -280,5 +286,7 @@ fn translucent(input: MaterialInput) -> Surface {
     let fresnel = 0.02 + 0.98 * pow(1.0 - cos_theta, 5.0);
     let mirror = clamp(fresnel * 1.0, 0.0, 0.85);
     // In the water's own light, so the mirror doesn't glow at night.
-    return Surface(vec4<f32>(mix(through, seen * input.lightmap, mirror), cover + (1.0 - cover) * fresnel));
+    let traced = vec4<f32>(mix(through, seen * input.lightmap, mirror), cover + (1.0 - cover) * fresnel);
+    if traced_share >= 1.0 { return Surface(traced); }
+    return Surface(mix(water_no_rays(input, lit).color, traced, traced_share));
 }

@@ -187,6 +187,16 @@ fn path(start: vec3<f32>, first: vec3<f32>, day: vec3<f32>, pixel: vec2<f32>, k:
     return light;
 }
 
+// A lone bright sample (a ray that found a lamp) is held to a multiple of what the pixel has gathered, so it
+// spreads over frames instead of flashing. A pixel without history is held as if it had gathered nothing: its
+// first frame becomes the history its next frames average with, and a ray that found lava there stayed a bright
+// dot for seconds.
+fn hold(now: vec3<f32>, hist: vec3<f32>) -> vec3<f32> {
+    let w = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let cap = FIREFLY * dot(hist, w) + FIREFLY_FLOOR;
+    return now * min(1.0, cap / max(dot(now, w), 0.0001));
+}
+
 // Which of the six block faces a normal is: 1 to 6, 0 is kept for "no surface". Two faces meeting
 // at an edge have nearly the same depth, so depth alone lets one's light slide onto the other
 // when the camera moves.
@@ -266,7 +276,7 @@ fn post(input: PostInput) -> vec4<f32> {
         sum += one * min(1.0, SAMPLE_CAP / max(dot(one, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0001));
     }
     let now = sum / f32(count);
-    var out_v = now;
+    var out_v = hold(now, vec3<f32>(0.0));
     // This frame's age for the pixel comes from the shadow pass; last frame's face and distance
     // from `vis_b`, which this pass sees before the shadow's keep pass has overwritten it.
     let packed = textureLoad(vis_a, full, 0).b;
@@ -276,11 +286,24 @@ fn post(input: PostInput) -> vec4<f32> {
         let ndc = clip.xy / clip.w;
         let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
         if all(uv > vec2<f32>(0.0)) && all(uv < vec2<f32>(1.0)) {
-            let at = vec2<i32>(uv * frame.resolution);
-            let hv = textureLoad(vis_b, at, 0);
-            if floor(hv.b / 256.0) == face_id(n) && hv.g < gi_range() && abs(hv.g - dist) < 0.05 * dist + 0.1 {
-                // A lone bright sample (a ray that found a lamp) is held to a multiple of what
-                // the pixel has gathered, so it spreads over frames instead of flashing.
+            // As the shadow pass: the reprojected texel, then its four neighbours, so a pixel at a face's edge keeps
+            // its history while the view moves. An edge pixel without history shows this frame's raw samples, near
+            // lava a few very bright dots, and the smoothing passes don't spread those across the edge.
+            var taps = array<vec2<i32>, 5>(vec2<i32>(0, 0), vec2<i32>(1, 0), vec2<i32>(-1, 0), vec2<i32>(0, 1), vec2<i32>(0, -1));
+            let base = vec2<i32>(uv * frame.resolution);
+            let fsize = vec2<i32>(frame.resolution) - vec2<i32>(1);
+            var at = base;
+            var found = false;
+            for (var i = 0; i < 5; i++) {
+                if found { continue; }
+                let q = clamp(base + taps[i], vec2<i32>(0), fsize);
+                let hv = textureLoad(vis_b, q, 0);
+                if floor(hv.b / 256.0) == face_id(n) && hv.g < gi_range() && abs(hv.g - dist) < 0.05 * dist + 0.1 {
+                    at = q;
+                    found = true;
+                }
+            }
+            if found {
                 // Last frame's light at the exact point, interpolated between the four half-size texels around
                 // it. Taking the nearest texel moved the light by up to two pixels a frame, and over the ~60
                 // frames the history spans those roundings added up: lamp and lava light slid over the ground
@@ -296,7 +319,6 @@ fn post(input: PostInput) -> vec4<f32> {
                 // there flickered as the mix changed.
                 var hist = vec3<f32>(0.0);
                 var wsum = 0.0;
-                let fsize = vec2<i32>(frame.resolution) - vec2<i32>(1);
                 for (var k = 0; k < 4; k++) {
                     let o = vec2<i32>(k & 1, k >> 1);
                     let tp = clamp(h0 + o, vec2<i32>(0), hm);
@@ -306,11 +328,9 @@ fn post(input: PostInput) -> vec4<f32> {
                     hist += textureLoad(gi_b, tp, 0).rgb * wk;
                     wsum += wk;
                 }
-                hist = select(textureLoad(gi_b, clamp(vec2<i32>(hp + 0.5), vec2<i32>(0), hm), 0).rgb, hist / max(wsum, 1e-4), wsum > 0.01);
-                let w = vec3<f32>(0.2126, 0.7152, 0.0722);
-                let cap = FIREFLY * dot(hist, w) + FIREFLY_FLOOR;
-                let held = now * min(1.0, cap / max(dot(now, w), 0.0001));
-                out_v = mix(hist, select(now, held, age > 4.0), max(1.0 / age, BLEND));
+                // None of the four held this surface: the half-size texel over the one the search found.
+                hist = select(textureLoad(gi_b, clamp(at / 2, vec2<i32>(0), hm), 0).rgb, hist / max(wsum, 1e-4), wsum > 0.01);
+                out_v = mix(hist, hold(now, hist), max(1.0 / age, BLEND));
             }
         }
     }
