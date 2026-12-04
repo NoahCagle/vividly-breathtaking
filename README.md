@@ -74,8 +74,12 @@ The shader menu shows these. The defaults are this fork's look; the third column
 
 ## Install
 
-Put the `vivid_horizon_raytracing` folder in the game's `shaderpacks` folder and pick **Vivid Horizon Raytracing** in
-the shader menu. It needs ray tracing turned on (opt-in), a float HDR frame, and a GPU with hardware ray queries.
+Download the `.hshader` file from the newest [release](https://github.com/NoahCagle/vividly-breathtaking/releases),
+or take the `vivid_horizon_raytracing` folder, and put it in the game's `shaderpacks` folder. Then pick **Vivid
+Horizon Raytracing** in the shader menu. The pack needs ray tracing turned on (opt-in), a float HDR frame, and a
+GPU with hardware ray queries.
+
+Every push to `main` checks the pack and publishes it as a new release (`.github/workflows/release.yml`).
 
 ## Check and pack
 

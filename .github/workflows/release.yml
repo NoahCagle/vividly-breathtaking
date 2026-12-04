@@ -1,0 +1,58 @@
+# Every push to main checks the pack, packs it and publishes it as a new release, build-<run number>.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+env:
+  # The Horizon commit whose horizon-shader checks and packs the pack. Change it to move to a newer shader API.
+  HORIZON_REPO: rdbtCVS/horizon
+  HORIZON_COMMIT: 8c402229c92778294e2a729623355f8427372a3c
+  ASSET: vivid_horizon_raytracing-0.9.1-vividly-breathtaking.hshader
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore horizon-shader
+        id: tool
+        uses: actions/cache@v4
+        with:
+          path: horizon-shader
+          key: horizon-shader-${{ env.HORIZON_COMMIT }}
+
+      - name: Check out Horizon
+        if: steps.tool.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.HORIZON_REPO }}
+          ref: ${{ env.HORIZON_COMMIT }}
+          path: horizon
+
+      - name: Build horizon-shader
+        if: steps.tool.outputs.cache-hit != 'true'
+        working-directory: horizon
+        run: |
+          cargo build --release --locked -p horizon-shader-api --bin horizon-shader
+          cp target/release/horizon-shader ../horizon-shader
+
+      - name: Check the pack
+        run: ./horizon-shader check vivid_horizon_raytracing
+
+      - name: Pack
+        run: ./horizon-shader pack vivid_horizon_raytracing --out "$ASSET"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$GITHUB_RUN_NUMBER" "$ASSET" \
+            --target "$GITHUB_SHA" \
+            --title "build $GITHUB_RUN_NUMBER" \
+            --notes "$(git log -1 --format='%h %s')"
