@@ -1,29 +1,98 @@
-# Vivid Horizon Raytracing
+# Vividly Breathtaking
 
-A ray-traced shader pack for [Horizon](https://github.com/horizon-rust/horizon) (shader API 0.2, WGSL), in a vibrant style: ray-traced indirect light, soft sun shadows, light shafts, physical water, a painted sky with a Milky Way, soft-edged cubic clouds, glare and bloom. Each departure from physics is named in the source comments. **Beta (0.9.1).**
+A fork of [Vivid Horizon Raytracing](https://github.com/Evan-lhm/vivid-horizon-raytracing) by Evan-lhm, a ray-traced
+shader pack for [Horizon](https://github.com/horizon-rust/horizon) (shader API 0.2, WGSL). All of the pack's ray
+tracing, water, sky, clouds and filtering is Evan-lhm's work. This fork changes the lighting balance and makes some
+of the pack's constants into options. Upstream's credits are in `CREDITS.md`.
 
-The non-ray-traced vibrant pack is [Vivid Horizon](https://github.com/Evan-lhm/vivid-horizon).
+**This fork is vibe-coded.** An AI agent (Claude Code) wrote the changes, the capture tools and this README. I
+chose the look by comparing the screenshots below.
 
-## Screenshots
+The pack folder keeps upstream's name, id and version (`vivid_horizon_raytracing`, 0.9.1). Installed, it takes the
+place of stock Vivid Horizon Raytracing.
 
-![Vivid Horizon Raytracing, screenshot 1](screenshots/1.jpg)
-![Vivid Horizon Raytracing, screenshot 2](screenshots/2.jpg)
-![Vivid Horizon Raytracing, screenshot 3](screenshots/3.jpg)
-![Vivid Horizon Raytracing, screenshot 4](screenshots/4.jpg)
+## What changed
+
+- **Sun and sky balance:** the sun is twice as strong and the sky half as strong. Light now comes mostly from the
+  sun, so colour bounces off lit surfaces: a red wall puts about six times more red on the white wall beside it.
+  The blue cast in shade drops to about a third.
+- **Ambient floor:** the least open-sky light a traced surface keeps drops from 0.55 to 0.2, so the traced light
+  decides how dark shade is.
+- **No light through leaves:** upstream lets sunlight through leaves onto their shaded side, at about half
+  strength and without a shadow check. Leaves in shade glowed green; this fork turns it off.
+
+The changes replace constants with options and add no passes, so the frame cost should match upstream's. I have
+not measured it yet.
+
+## Comparison
+
+Left: Vivid Horizon Raytracing 0.9.1. Right: this fork. Same world, same frame, 1920×1080, ray tracing on.
+
+| Vivid Horizon Raytracing 0.9.1 | Vividly Breathtaking |
+| --- | --- |
+| ![Forest, low sun, upstream](screenshots/comparison/forest-low-vivid.jpg) | ![Forest, low sun, this fork](screenshots/comparison/forest-low-fork.jpg) |
+| ![Forest, noon, upstream](screenshots/comparison/forest-noon-vivid.jpg) | ![Forest, noon, this fork](screenshots/comparison/forest-noon-fork.jpg) |
+| ![Red wall beside a white wall, upstream](screenshots/comparison/bounce-red-vivid.jpg) | ![Red wall beside a white wall, this fork](screenshots/comparison/bounce-red-fork.jpg) |
+| ![Gray wall beside a white wall, upstream](screenshots/comparison/bounce-gray-vivid.jpg) | ![Gray wall beside a white wall, this fork](screenshots/comparison/bounce-gray-fork.jpg) |
+| ![Cave with a torch and a window, upstream](screenshots/comparison/cave-open-vivid.jpg) | ![Cave with a torch and a window, this fork](screenshots/comparison/cave-open-fork.jpg) |
+| ![Lake with a pillar, upstream](screenshots/comparison/lake-vivid.jpg) | ![Lake with a pillar, this fork](screenshots/comparison/lake-fork.jpg) |
+
+Measured on the full-size frames:
+
+| | Upstream | This fork |
+| --- | --- | --- |
+| Red on the white wall, red wall minus gray wall | +1.1 | +6.9 |
+| Blue cast on the white wall (blue minus red) | 40.7 | 14.3 |
+
+## Options
+
+The shader menu shows these. The defaults are this fork's look; the third column gives upstream's values.
+
+| Option | Default | Upstream | Effect |
+| --- | --- | --- | --- |
+| `sun_scale`, `sky_scale` | 2, 0.5 | 1, 1 | Multiply the sun and the sky in the lighting and indirect-light passes. |
+| `ambient_floor` | 0.2 | 0.55 | Least share of the open-sky light that a traced surface keeps. |
+| `leaf_transmission` | 0 | 1 | Sunlight through leaves on their shaded side. |
+| `sky_tint_share` | 0.5 | 0.5 | Share of the sky's blue in the ambient light. |
+| `saturation`, `vibrance` | 1.2, 0.22 | 1.2, 0.22 | Colour grade. |
+| `vignette`, `glare` | 0.6, 0.06 | 0.6, 0.06 | Corner darkening and halo share. |
+| `debug_view` | off | | Shows the indirect light, the ambient light or the albedo instead of the picture. |
 
 ## Install
 
-Get it from the Horizon launcher (Mods, then Horizon), or put the `vivid_horizon_raytracing` folder in the game's `shaderpacks` folder and pick **Vivid Horizon Raytracing** in the shader menu. It needs ray tracing turned on (opt-in), a float HDR frame, and a GPU with hardware ray queries.
+Put the `vivid_horizon_raytracing` folder in the game's `shaderpacks` folder and pick **Vivid Horizon Raytracing** in
+the shader menu. It needs ray tracing turned on (opt-in), a float HDR frame, and a GPU with hardware ray queries.
 
 ## Check and pack
 
 ```sh
 horizon-shader check vivid_horizon_raytracing
-horizon-shader pack vivid_horizon_raytracing --out vivid_horizon_raytracing-0.9.1.hshader
+horizon-shader pack vivid_horizon_raytracing --out vivid_horizon_raytracing.hshader
 ```
+
+## Capture tools
+
+`tools/` makes the comparison above. It needs a built Horizon checkout (`cargo build --profile fast -p horizon-game`)
+and the game resources. By default it looks for `../horizon` and `../rtx-runs`; set `HORIZON_CHECKOUT`, `RTX_RUNS`,
+`HORIZON_RESOURCES` or `STOCK_PACK` to change that (`tools/paths.sh`). Each game it starts gets new scratch folders,
+so it does not touch your saves or settings.
+
+1. Build the fixture world (seed 2026, with the test scenes): `tools/make_fixture.sh`
+2. Capture all shots with option values: `tools/variant.sh NAME all sun_scale=1 sky_scale=1`
+3. Compare runs side by side: `python3 tools/sheet.py compare.png NAME1 NAME2`
+
+`tools/baseline.sh PREFIX` captures stills and timings with no pack, with stock Vivid and tracing off, and with stock
+Vivid and tracing on (stock Vivid is `$STOCK_PACK`). `tools/perf_summary.py` summarises the timings.
+`tools/repro_device_lost.py` repeats the teleports that trigger the GPU fault below.
 
 ## Known issues
 
-Some flicker in caves and on block edges; caustics stop on sharp block edges; the cubic clouds use rather small cubes; particles and lamps do not get the pack's full lighting yet.
+- Upstream's: some flicker in caves and on block edges; caustics stop on sharp block edges; the cubic clouds use
+  rather small cubes; particles and lamps do not get the pack's full lighting yet.
+- Shade is darker than upstream's; exposure is not tuned for the new balance yet.
+- On an NVIDIA laptop GPU, long teleports followed by screenshot sequences can lose the GPU device (Xid 13). Stock
+  Vivid does the same; the cause is not found yet.
 
-Written with the help of an AI agent (Claude Code), reviewed and tested by the author. MIT licence: see `LICENSE` and `CREDITS.md`.
+## Licence
+
+MIT, as upstream: see `LICENSE`. The changes in this fork are under the same licence.
