@@ -239,6 +239,71 @@ fn wave_slope(p: vec2<f32>, t: f32) -> vec2<f32> {
     return slope;
 }
 
+// Entities' shadows, which the soft-shadow pass's rays don't see. Applied after that pass's history, so a
+// moving shadow doesn't smear. RAY_ENTITY holds every entity but the camera's own body in first person: four
+// rays side by side give its shadow a soft edge. The shadow map has that body, so it is read over two rings of
+// filtered points for the same soft edge, counting an occluder only inside the body's column around the camera.
+// Grass is in the map too: a point whose terrain ray stops short of the occluder is left out of the average, as
+// the soft-shadow pass already darkens it.
+const ENTITY_REACH: f32 = 64.0;
+// The soft edge's half width, in blocks.
+const ENTITY_SOFT: f32 = 0.1;
+// The body's column, camera-relative: its half width and its bottom and top below and above the eye.
+const BODY_RADIUS: f32 = 0.6;
+const BODY_BOTTOM: f32 = -1.9;
+const BODY_TOP: f32 = 0.4;
+const RING: array<vec2<f32>, 8> = array<vec2<f32>, 8>(
+    vec2<f32>(1.0, 0.0), vec2<f32>(0.7071, 0.7071), vec2<f32>(0.0, 1.0), vec2<f32>(-0.7071, 0.7071),
+    vec2<f32>(-1.0, 0.0), vec2<f32>(-0.7071, -0.7071), vec2<f32>(0.0, -1.0), vec2<f32>(0.7071, -0.7071));
+
+fn in_body(o: vec3<f32>) -> bool {
+    return length(o.xz) < BODY_RADIUS && o.y > BODY_BOTTOM && o.y < BODY_TOP;
+}
+
+fn entity_light(p: vec3<f32>, n: vec3<f32>, to_light: vec3<f32>, foliage: bool) -> f32 {
+    // Foliage steps toward the light too, as in the soft-shadow pass: grass's up normal lies along its blades.
+    let origin = p + n * (0.01 + 0.002 * length(p)) + to_light * select(0.0, 0.03, foliage);
+    // The soft edge's points lie on the surface, across the light: a point off it could start inside the block.
+    let t = normalize(cross(to_light, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(to_light.y) > 0.9)));
+    let bt = cross(to_light, t);
+    let ts = t - n * dot(t, n);
+    let bts = bt - n * dot(bt, n);
+    var ring = RING;
+    var lit = 0.0;
+    for (var i = 0; i < 8; i += 2) {
+        let side = (ts * ring[i].x + bts * ring[i].y) * ENTITY_SOFT;
+        lit += select(0.25, 0.0, trace_any_layers(origin + side, to_light, ENTITY_REACH, RAY_ENTITY));
+    }
+    if lit == 0.0 || frame.has_shadow == 0u { return lit; }
+    let sp = shadow_position(origin);
+    if any(sp.xy <= vec2<f32>(0.0)) || any(sp.xy >= vec2<f32>(1.0)) || sp.z <= 0.0 || sp.z >= 1.0 { return lit; }
+    let per_block = sp.z - shadow_position(origin + to_light).z;
+    if per_block <= 0.0 { return lit; }
+    let size = vec2<f32>(textureDimensions(shadow_map));
+    var shade = 0.0;
+    var counted = 17.0;
+    for (var i = 0; i < 17; i++) {
+        var side = vec3<f32>(0.0);
+        if i > 0 {
+            let k = (i - 1) % 8;
+            let radius = select(1.0, 0.5, i > 8);
+            side = (ts * ring[k].x + bts * ring[k].y) * ENTITY_SOFT * radius;
+        }
+        let o = origin + side;
+        let q = shadow_position(o);
+        let texel = clamp(vec2<i32>(q.xy * size), vec2<i32>(0), vec2<i32>(size) - vec2<i32>(1));
+        let d = (q.z - textureLoad(shadow_map, texel, 0)) / per_block;
+        if d > 0.25 && in_body(o + to_light * d) {
+            if trace_any_layers(o, to_light, d - 0.1, RAY_SOLID | RAY_TRANSLUCENT) {
+                counted -= 1.0;
+            } else {
+                shade += 1.0 - textureSampleCompareLevel(shadow_map, shadow_sampler, q.xy, q.z);
+            }
+        }
+    }
+    return min(lit, 1.0 - shade / max(counted, 1.0));
+}
+
 // Light bunching under the waves: -1 where no water lies between the point and the sun. The surface
 // above is a height field whose slope is `wave_slope`; a sun ray crossing it leaves bent by about a
 // quarter of the slope (water's index 1.33), so a patch of surface lands on the point's patch scaled
@@ -404,7 +469,10 @@ fn post(input: PostInput) -> vec4<f32> {
     let height = select(0.0, frame.sun_direction.y, sun_up);
     let light_colour = select(MOON * weather_moon(), sun_colour(height) * (SUN * sun_scale) * weather_sun(), sun_up);
     let facing = max(dot(n, to_light), 0.0);
-    let visible = textureLoad(vis_a, vec2<i32>(input.pixel), 0).r;
+    var visible = textureLoad(vis_a, vec2<i32>(input.pixel), 0).r;
+    if frame.has_ray_tracing == 1u && frame.dimension == 0 && facing > 0.0 && visible > 0.0 {
+        visible *= entity_light(view_position(input.uv, input.depth), n, to_light, foliage);
+    }
     // Sky light lets the sun in; a cave's sun is vanilla's own guess.
     // Only the Overworld has a sun: the Nether and the End are lit by their emitters and their ambient.
     // Caustics under water: where the sun's ray crosses the water above, the waves bend it, and how much
@@ -493,6 +561,7 @@ fn post(input: PostInput) -> vec4<f32> {
     if debug_view == 1u { return vec4<f32>(g, input.color.a); }
     if debug_view == 2u { return vec4<f32>(ambient, input.color.a); }
     if debug_view == 3u { return vec4<f32>(colour, input.color.a); }
+    if debug_view == 4u { return vec4<f32>(vec3<f32>(visible * facing), input.color.a); }
     var lit = colour * snow_albedo * wet_dark * (direct + shade_light + torch + through) * sea * exposure() + rays + lit_extra * exposure();
     // Packed and blue ice: a smooth face, Fresnel's mirror of the sky (no ray) and the sun's highlight.
     if kind == 2u {

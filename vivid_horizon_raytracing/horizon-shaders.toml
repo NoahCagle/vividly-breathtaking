@@ -182,7 +182,7 @@ id = "debug_view"
 name = "Debug view"
 description = "Show one lighting term instead of the picture."
 type = "choice"
-values = ["off", "indirect", "ambient", "albedo"]
+values = ["off", "indirect", "ambient", "albedo", "sun shadow"]
 default = "off"
 
 [[options]]

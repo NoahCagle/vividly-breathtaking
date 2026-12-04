@@ -53,6 +53,11 @@ fn post(input: PostInput) -> vec4<f32> {
     if !s.present { return vec4<f32>(1.0, 0.0, 0.0, 1.0); }
     let n = s.normal;
     let face = face_id(n);
+    // Foliage aims straight at the light and keeps no history. Through cut-outs a ray a hair to one side passes
+    // where its neighbour stops, so cone rays gave each frame a new pattern. And grass and ferns are lit with an up
+    // normal, so every blade and the ground under it count as one face: a moving camera handed each blade another
+    // blade's history, which took seconds to fade.
+    let foliage = ((u32(s.data) >> 8u) & 1u) == 1u;
     let to_light = frame.light_direction;
     let position = view_position(input.uv, input.depth);
     let dist = length(position);
@@ -61,13 +66,16 @@ fn post(input: PostInput) -> vec4<f32> {
         && max(abs(position.x), abs(position.z)) < frame.ray_distance {
         let t = normalize(cross(to_light, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(to_light.y) > 0.9)));
         let bt = cross(to_light, t);
-        let origin = position + n * (0.01 + 0.002 * dist);
+        // Grass and ferns have an up normal on upright blades: lifted only along it, a ray starts on its own blade
+        // and hits it or not as the rounding falls, which speckled them. Foliage also steps toward the light.
+        let origin = position + n * (0.01 + 0.002 * dist) + to_light * select(0.0, 0.03, foliage);
         var lit = 0.0;
+        let cone = select(1.0, 0.0, foliage);
         // Two cone rays, the second a half turn on: a smoother penumbra from the same history.
         for (var k = 0u; k < 2u; k++) {
             let a = ign(input.pixel + f32(k) * 11.0, frame.frame_index);
             let b = ign(input.pixel + vec2<f32>(37.0, 17.0) + f32(k) * 7.0, frame.frame_index);
-            let r = sqrt(a) * SOFTNESS;
+            let r = sqrt(a) * SOFTNESS * cone;
             let phi = 6.2831853 * b;
             let dir = normalize(to_light + t * (r * cos(phi)) + bt * (r * sin(phi)));
             lit += 0.5 * sun_through(origin, dir, REACH);
@@ -94,7 +102,8 @@ fn post(input: PostInput) -> vec4<f32> {
                 let hface = floor(h.b / 256.0);
                 if hface == face && abs(h.g - dist) < 0.05 * dist + 0.1 {
                     age = min(h.b - hface * 256.0 + 1.0, MAX_AGE);
-                    out_v = mix(h.r, v, max(1.0 / age, BLEND));
+                    // The age still counts for foliage: the indirect light's blend reads it.
+                    out_v = select(mix(h.r, v, max(1.0 / age, BLEND)), v, foliage);
                     found = true;
                 }
             }

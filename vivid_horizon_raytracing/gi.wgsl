@@ -242,6 +242,7 @@ fn post(input: PostInput) -> vec4<f32> {
     let s = surface_at(full);
     if !s.present { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
     let n = s.normal;
+    let foliage = ((u32(s.data) >> 8u) & 1u) == 1u;
     let position = view_position(input.uv, input.depth);
     let dist = length(position);
     if frame.has_ray_tracing == 0u || frame.dimension > 1 || frame.dimension < -1 || max(abs(position.x), abs(position.z)) >= frame.ray_distance || dist >= gi_range() {
@@ -260,7 +261,8 @@ fn post(input: PostInput) -> vec4<f32> {
         let k = f32(frame.frame_index % 64u) * 5.588 + f32(i) * 19.7;
         let u0 = blue2(input.pixel, k);
         let d = cosine_dir(n, u0.x, u0.y);
-        let one = path(origin, d, day, input.pixel, k);
+        // Grass and ferns have an up normal on upright blades: a ray also steps off its blade along its way.
+        let one = path(origin + d * select(0.0, 0.03, foliage), d, day, input.pixel, k);
         sum += one * min(1.0, SAMPLE_CAP / max(dot(one, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0001));
     }
     let now = sum / f32(count);
