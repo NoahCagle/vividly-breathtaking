@@ -20,6 +20,8 @@ place of stock Vivid Horizon Raytracing.
   decides how dark shade is.
 - **No light through leaves:** upstream lets sunlight through leaves onto their shaded side, at about half
   strength and without a shadow check. Leaves in shade glowed green; this fork turns it off.
+- **Entity shadows:** mobs, armour stands and the player cast soft shadows. Upstream's shadow rays saw only terrain.
+- **Steadier foliage:** grass, ferns and leaves no longer flicker while the player moves (see `PROBLEMS.md`).
 
 The changes replace constants with options and add no passes, so the frame cost should match upstream's. I have
 not measured it yet.
@@ -56,7 +58,7 @@ The shader menu shows these. The defaults are this fork's look; the third column
 | `sky_tint_share` | 0.5 | 0.5 | Share of the sky's blue in the ambient light. |
 | `saturation`, `vibrance` | 1.2, 0.22 | 1.2, 0.22 | Colour grade. |
 | `vignette`, `glare` | 0.6, 0.06 | 0.6, 0.06 | Corner darkening and halo share. |
-| `debug_view` | off | | Shows the indirect light, the ambient light or the albedo instead of the picture. |
+| `debug_view` | off | | Shows the indirect light, the ambient light, the albedo or the sun's shadow instead of the picture. |
 
 ## Install
 
@@ -86,6 +88,8 @@ Vivid and tracing on (stock Vivid is `$STOCK_PACK`). `tools/perf_summary.py` sum
 `tools/repro_device_lost.py` repeats the teleports that trigger the GPU fault below.
 
 ## Known issues
+
+Problems found in this fork, and their state, are in [PROBLEMS.md](PROBLEMS.md).
 
 - Upstream's: some flicker in caves and on block edges; caustics stop on sharp block edges; the cubic clouds use
   rather small cubes; particles and lamps do not get the pack's full lighting yet.
